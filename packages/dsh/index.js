@@ -17,16 +17,17 @@
 
 import { renderStateSection } from './lib/prompt.js'
 import { registerTools } from './lib/tools.js'
+import { registerWorkflowTools } from './lib/workflows.js'
 
 /** Services this bundle needs; a profile without them leaves it inactive. */
-export const inject = ['tools', 'systemPrompt', 'agentTeams', 'goals']
+export const inject = ['tools', 'systemPrompt', 'agentTeams', 'goals', 'worktrees', 'subagents', 'fs']
 
 /**
  * No `Config` schema is exported on purpose.
  *
  * Cordis validates a plugin's `Config` through the Standard Schema interface
  * (`Config['~standard'].validate`), so a plain object literal throws at
- * activation. The three fields below are therefore read and coerced in
+ * activation. The two fields below are therefore read and coerced in
  * {@link resolveConfig}, which keeps an invalid value from breaking activation.
  */
 
@@ -61,6 +62,7 @@ export function apply(ctx, config) {
   const disposers = []
 
   disposers.push(...registerTools(ctx, resolved))
+  disposers.push(...registerWorkflowTools(ctx))
 
   if (resolved.promptSection) {
     disposers.push(ctx.systemPrompt.section({

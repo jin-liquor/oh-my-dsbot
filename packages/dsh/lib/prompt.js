@@ -24,6 +24,11 @@ export function renderStateSection(ctx, agent) {
   const lines = [
     '## Team board',
     'The native Agent Teams board is the source of truth. Read it with `team_status`.',
+    'Use `team_delegate` for a ready role task; it starts a native subagent, optionally in a native worktree, and returns the final result.',
+    'Run `team_verify` with explicit argv acceptance commands after reviewing the result; it completes the native task only when all commands pass.',
+    'Use `team_merge` only for an approved branch integration. `team_cleanup` stops descendants; DSH reclaims native worktrees on session archive.',
+    'Use `team_question` for structured user input, `team_permission` to require native user approval, and `team_memory` for durable project notes.',
+    'Do not duplicate native task tools or use a separate team-state file.',
     '',
     '| id | status | subject | owner | ready |',
     '|---|---|---|---|---|',

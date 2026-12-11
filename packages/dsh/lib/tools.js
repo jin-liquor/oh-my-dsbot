@@ -49,7 +49,12 @@ function readPlanProjection(ctx, agent, config) {
   const goal = currentGoal(ctx, agent)
   const goalText = goal?.objective ?? config.defaultGoal
   const workstreams = tasks.map(projectWorkstream)
-  const lines = [`goal: ${goalText || '(none)'}`, `phase: ${goal?.phase ?? '-'}`]
+  const acceptance = [...new Set(workstreams.flatMap((stream) => stream.planAcceptance))]
+  const lines = [
+    `goal: ${goalText || '(none)'}`,
+    `phase: ${goal?.phase ?? '-'}`,
+    ...(acceptance.length > 0 ? ['acceptance:', ...acceptance.map((entry) => `- ${entry}`)] : []),
+  ]
   if (workstreams.length === 0) {
     lines.push('workstreams: none yet')
   } else {
@@ -111,7 +116,7 @@ export function registerTools(ctx, config) {
               acceptance: {
                 type: 'array',
                 items: { type: 'string' },
-                description: 'Non-empty acceptance list for this role.',
+                description: 'Required non-empty acceptance list for this role.',
               },
               files: {
                 type: 'array',
@@ -124,7 +129,7 @@ export function registerTools(ctx, config) {
                 description: 'Roles that must complete first.',
               },
             },
-            required: ['role', 'title', 'deliverable'],
+            required: ['role', 'title', 'deliverable', 'acceptance'],
           },
         },
       },
@@ -137,7 +142,10 @@ export function registerTools(ctx, config) {
 
       if (!args || args.goal === undefined) {
         const projection = readPlanProjection(ctx, agent, config)
-        return { summary: projection.summary, plan: { workstreams: projection.workstreams } }
+        return {
+          summary: projection.summary,
+          plan: { acceptance: [...new Set(projection.workstreams.flatMap((stream) => stream.planAcceptance))], workstreams: projection.workstreams },
+        }
       }
 
       const errors = validatePlan(args)
@@ -149,7 +157,13 @@ export function registerTools(ctx, config) {
       const created = []
       const roleToTaskId = new Map()
       for (const stream of args.workstreams) {
-        const task = await createTaskFromWorkstream(ctx, agent, stream, roleToTaskId, exec.signal)
+        const task = await createTaskFromWorkstream(
+          ctx,
+          agent,
+          { ...stream, planAcceptance: args.acceptance },
+          roleToTaskId,
+          exec.signal,
+        )
         roleToTaskId.set(stream.role, task.id)
         created.push(`${stream.role} -> task ${task.id}`)
       }
@@ -280,4 +294,8 @@ export function registerTools(ctx, config) {
 }
 
 /** Report the tool names this bundle owns, for diagnostics and docs. */
-export const TOOL_NAMES = ['team_plan', 'team_status', 'team_goal', 'team_worktree']
+export const TOOL_NAMES = [
+  'team_plan', 'team_status', 'team_goal', 'team_worktree',
+  'team_delegate', 'team_verify', 'team_merge', 'team_cleanup',
+  'team_question', 'team_permission', 'team_memory',
+]

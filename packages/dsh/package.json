@@ -1,7 +1,7 @@
 {
   "name": "@oh-my-team/dsh",
   "version": "0.1.0",
-  "description": "DeepSeek Harness bundle: team plan and status on the native Agent Teams board, native goals, and native worktrees.",
+  "description": "DeepSeek Harness bundle: role-based subagent workflows, task acceptance, permission and question handling, durable team memory, and a plugin-owned Team view using DSH native services.",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -13,6 +13,7 @@
   "files": [
     "index.js",
     "client.js",
+    "README.md",
     "lib",
     "cordis.patch.yml",
     "locale/*.json",

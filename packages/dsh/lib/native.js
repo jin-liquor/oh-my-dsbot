@@ -25,6 +25,25 @@ export function listTasks(ctx, agent) {
 }
 
 /**
+ * Report whether the shared task board is available to this agent.
+ *
+ * Writing needs Team mode; reading an empty board does not distinguish "no
+ * tasks yet" from "Team mode off", so callers that write ask first and can name
+ * the actual cause instead of surfacing a bare service error.
+ * @param ctx - plugin context carrying `agentTeams`.
+ * @param agent - the exact calling agent.
+ * @returns true when the board accepts mutations.
+ */
+export function teamEnabled(ctx, agent) {
+  return ctx.agentTeams ? ctx.agentTeams.isEnabled(agent) : false
+}
+
+/** The one place that explains how to turn the board on, used by every writer. */
+export const TEAM_MODE_HINT =
+  'Enable Agent Teams for this Session first: open the model and reasoning menu in the composer and turn on "Use Agent Teams". ' +
+  'The task board is stored in that Session log, so it refuses writes while the Session has Team mode off.'
+
+/**
  * Read one native task.
  * @param ctx - plugin context carrying `agentTeams`.
  * @param agent - the exact calling agent.
@@ -66,7 +85,17 @@ export async function createTaskFromWorkstream(
     }
     blockedBy.push(id)
   }
+  // Check the mode before the loop's first write so the model gets the cause and
+  // the fix instead of the service's bare refusal.
+  if (!teamEnabled(ctx, agent)) throw new Error(TEAM_MODE_HINT)
   const writeScopes = (stream.files ?? []).slice(0, MAX_ITEMS).map((entry) => line(entry))
+  const acceptance = (stream.acceptance ?? []).slice(0, MAX_ITEMS).map((entry) => line(entry))
+  const planAcceptance = (stream.planAcceptance ?? []).slice(0, MAX_ITEMS).map((entry) => line(entry))
+  const description = [
+    bounded(stream.deliverable),
+    ...(acceptance.length > 0 ? ['', 'Acceptance criteria:', ...acceptance.map((entry) => `- ${entry}`)] : []),
+    ...(planAcceptance.length > 0 ? ['', 'Plan acceptance criteria:', ...planAcceptance.map((entry) => `- ${entry}`)] : []),
+  ].join('\n')
   return ctx.agentTeams.createTask(
     agent,
     {
@@ -74,7 +103,7 @@ export async function createTaskFromWorkstream(
       // Keeping it in the subject makes the board readable and lets the plan
       // projection recover the role before a teammate claims the task.
       subject: `${line(stream.role)}: ${line(stream.title)}`,
-      description: bounded(stream.deliverable),
+      description: bounded(description),
       ...(blockedBy.length > 0 ? { blockedBy } : {}),
       ...(writeScopes.length > 0 ? { writeScopes } : {}),
     },

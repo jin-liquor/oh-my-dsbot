@@ -16,6 +16,22 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
+    let clientContext
+
+    const fallbackText = {
+      en: { team: 'Team', roleSessions: 'Role sessions', done: 'done', running: 'running', blocked: 'blocked', pending: 'pending', deleted: 'deleted', finished: 'finished', failed: 'needs attention', unknown: 'status unavailable', started: 'started', unowned: 'unowned', details: 'Details', blockedBy: 'Blocked by', files: 'Files', session: 'Session', openSession: 'Open session', noPlan: 'No team plan yet.', askPlan: 'Ask the agent to call team_plan.', unavailable: 'Team data is unavailable.', noSessions: 'No session is available.', noTeamSession: 'No Team session was found.', selectTeamHint: 'Choose which Team session to view.', selectTeam: 'Select a Team session', notReady: 'not ready', waitingOnDependency: 'Waiting on dependencies', navigationUnavailable: 'Session navigation is unavailable.', teamSession: 'Team session' },
+      zh: { team: '团队', roleSessions: '角色会话', done: '已完成', running: '进行中', blocked: '阻塞', pending: '待处理', deleted: '已删除', finished: '已结束', ended: '已停止', failed: '需要关注', unknown: '状态不可用', started: '已启动', unowned: '未分配', details: '详情', blockedBy: '依赖任务', files: '文件范围', session: '会话', openSession: '打开会话', noPlan: '还没有团队计划。', askPlan: '请 Agent 调用 team_plan。', unavailable: '团队数据暂不可用。', noSessions: '当前没有可用会话。', noTeamSession: '没有找到团队会话。', selectTeamHint: '请选择要查看的团队会话。', selectTeam: '选择团队会话', notReady: '尚未就绪', waitingOnDependency: '正在等待依赖任务', navigationUnavailable: '当前 Host 未提供会话跳转功能。', teamSession: '团队会话' },
+    }
+
+    function t(key) {
+      const locale = clientContext?.locale
+      try {
+        const value = locale?.t?.(`ui.${key}`)
+        if (typeof value === 'string' && value !== `ui.${key}`) return value
+      } catch {}
+      const language = String(locale?.language ?? locale?.locale ?? (typeof navigator !== 'undefined' ? navigator.language : 'en'))
+      return (language.toLowerCase().startsWith('zh') ? fallbackText.zh : fallbackText.en)[key] ?? key
+    }
 
     /** The sidebar entry id; `main` is keyed by it. */
     const PANEL_ID = 'oh-my-team'
@@ -71,6 +87,11 @@ window.__ModuleLoader__.load({
       body: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 },
       subject: { fontSize: 13, color: 'var(--dsw-alias-label-primary)', wordBreak: 'break-word' },
       detail: { fontSize: 12, color: 'var(--dsw-alias-label-caption)' },
+      expand: { marginTop: 6, fontSize: 12, color: 'var(--dsw-alias-label-secondary)', cursor: 'pointer' },
+      description: { margin: '6px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-secondary)' },
+      metadata: { margin: '4px 0 0', color: 'var(--dsw-alias-label-caption)' },
+      agentPanel: { marginTop: 8 },
+      sessionButton: { alignSelf: 'flex-start', marginTop: 6, border: 0, padding: 0, background: 'transparent', color: 'var(--dsw-alias-brand-primary)', cursor: 'pointer', font: 'inherit' },
     }
 
     /**
@@ -103,9 +124,9 @@ window.__ModuleLoader__.load({
      * @param props - the native task view.
      * @returns the row element.
      */
-    function TaskRow({ task }) {
-      const label = STATUS_LABEL[task.status] ?? task.status
-      const owner = task.ownerName ?? task.ownerId ?? 'unowned'
+    function TaskRow({ task, onOpenSession }) {
+      const label = t(STATUS_LABEL[task.status] ?? 'unknown')
+      const owner = task.ownerName ?? task.ownerId ?? t('unowned')
       const blocked = task.status === 'pending' && !task.ready
       return h(
         'li',
@@ -117,7 +138,7 @@ window.__ModuleLoader__.load({
           },
           // Status must not be carried by color alone.
           role: 'img',
-          'aria-label': blocked ? `blocked: ${label}` : label,
+          'aria-label': blocked ? `${t('blocked')}: ${label}` : label,
         }),
         h(
           'span',
@@ -126,8 +147,69 @@ window.__ModuleLoader__.load({
           h(
             'span',
             { style: styles.detail },
-            `${label} · ${owner}${blocked ? ' · blocked' : task.ready ? '' : ' · not ready'}`,
+            `${label} · ${owner}${blocked ? ` · ${t('blocked')}` : task.ready ? '' : ` · ${t('notReady')}`}`,
           ),
+          blocked
+            ? h('span', { style: styles.detail }, Array.isArray(task.blockedBy) && task.blockedBy.length > 0
+              ? `${t('blockedBy')}: ${task.blockedBy.join(', ')}`
+              : t('waitingOnDependency'))
+            : null,
+          h(
+            'details',
+            { style: styles.expand },
+            h('summary', {}, t('details')),
+            task.description ? h('p', { style: styles.description }, task.description) : null,
+            Array.isArray(task.blockedBy) && task.blockedBy.length > 0
+              ? h('p', { style: styles.metadata }, `${t('blockedBy')}: ${task.blockedBy.join(', ')}`)
+              : null,
+            Array.isArray(task.writeScopes) && task.writeScopes.length > 0
+              ? h('p', { style: styles.metadata }, `${t('files')}: ${task.writeScopes.join(', ')}`)
+              : null,
+          ),
+          task.ownerId
+            ? onOpenSession
+              ? h('button', { type: 'button', style: styles.sessionButton, onClick: () => onOpenSession(task.ownerId) }, t('openSession'))
+              : h('span', { style: styles.metadata }, t('navigationUnavailable'))
+            : null,
+        ),
+      )
+    }
+
+    function AgentList({ children, projections, onOpenSession }) {
+      if (children.length === 0) return null
+      return h(
+        'section',
+        { style: styles.agentPanel, 'data-team-agents': true },
+        h('div', { style: styles.title }, `${t('roleSessions')} · ${children.length}`),
+        h(
+          'ul',
+          { style: styles.list },
+          children.map((child) => {
+            const timing = projections?.[child.id]?.values?.subagentTiming
+            const statusKey = timing?.active ? 'running' : timing?.lastTurnCompleted === true ? 'finished' : timing?.lastTurnCompleted === false ? 'ended' : 'unknown'
+            const status = t(statusKey)
+            const name = child.name ?? child.label ?? child.id
+            const statusColor = statusKey === 'running'
+              ? STATUS_TOKEN.in_progress
+              : statusKey === 'finished'
+                ? STATUS_TOKEN.completed
+                : statusKey === 'failed'
+                  ? 'var(--dsw-alias-state-warn-primary)'
+                  : 'var(--dsw-alias-label-tertiary)'
+            return h(
+              'li',
+              { key: child.id, style: styles.row, 'data-team-agent': child.id, 'data-status': status },
+              h('span', { style: { ...styles.dot, background: statusColor }, role: 'img', 'aria-label': `${name} · ${status}` }),
+              h('span', { style: styles.body },
+                h('span', { style: styles.subject }, name),
+                h('span', { style: styles.detail }, `${status} · ${child.mode ?? 'agent'}${child.label && child.name ? ` · ${child.label}` : ''}`),
+                h('span', { style: styles.metadata }, `${t('session')}: ${child.id}`),
+                onOpenSession
+                  ? h('button', { type: 'button', style: styles.sessionButton, onClick: () => onOpenSession(child.id) }, t('openSession'))
+                  : h('span', { style: styles.metadata }, t('navigationUnavailable')),
+              ),
+            )
+          }),
         ),
       )
     }
@@ -144,28 +226,87 @@ window.__ModuleLoader__.load({
     function TeamPage(props) {
       const useSessions = props?.useSessions
       const list = typeof useSessions === 'function' ? useSessions((state) => state) : undefined
+      const [selectedRootId, setSelectedRootId] = React.useState('')
       const ids = Array.isArray(list?.ids) ? list.ids : []
-      const rootId = ids.length > 0 ? ids[0] : undefined
-      const team =
-        rootId === undefined
-          ? undefined
-          : list?.projectionsBySession?.[rootId]?.values?.agentTeam
+      const projections = list?.projectionsBySession ?? {}
+      const taskRootIds = ids.filter((id) => Array.isArray(projections[id]?.values?.agentTeam?.tasks))
+      const catalogRootIds = taskRootIds.length > 0
+        ? taskRootIds
+        : ids.filter((id) => Array.isArray(projections[id]?.values?.subagentCatalog))
+      const requestedId = props?.activeSessionId ?? props?.selectedSessionId ?? props?.sessionId
+      const rootId = requestedId && catalogRootIds.includes(requestedId)
+        ? requestedId
+        : catalogRootIds.length === 1
+          ? catalogRootIds[0]
+          : catalogRootIds.includes(selectedRootId)
+            ? selectedRootId
+            : undefined
+      const rootProjection = rootId === undefined ? undefined : projections[rootId]?.values
+      const team = rootProjection?.agentTeam
       const tasks = Array.isArray(team?.tasks) ? team.tasks : []
+      const children = Array.isArray(rootProjection?.subagentCatalog) ? rootProjection.subagentCatalog : []
+      const onOpenSession = typeof props?.onOpenSession === 'function' ? props.onOpenSession : undefined
+
+      if (typeof useSessions !== 'function' || !Array.isArray(list?.ids) || (rootId !== undefined && !rootProjection)) {
+        return h('div', { style: styles.root, 'data-team-panel': 'unavailable' },
+          h('span', { style: styles.title }, t('team')),
+          h('div', { style: styles.panel }, t('unavailable')),
+        )
+      }
+      if (ids.length === 0) {
+        return h('div', { style: styles.root, 'data-team-panel': 'empty-sessions' },
+          h('span', { style: styles.title }, t('team')),
+          h('div', { style: styles.panel }, t('noSessions')),
+        )
+      }
+      if (catalogRootIds.length === 0) {
+        return h('div', { style: styles.root, 'data-team-panel': 'no-team-session' },
+          h('span', { style: styles.title }, t('team')),
+          h('div', { style: styles.panel }, t('noTeamSession')),
+        )
+      }
+      if (!rootId) {
+        return h('div', { style: styles.root, 'data-team-panel': 'select-root' },
+          h('span', { style: styles.title }, t('team')),
+          h('div', { style: styles.panel },
+            h('label', { htmlFor: 'oh-my-team-root-session' }, t('selectTeamHint')),
+            h('select', {
+              id: 'oh-my-team-root-session',
+              value: selectedRootId,
+              onChange: (event) => setSelectedRootId(event.target.value),
+            },
+            h('option', { value: '' }, t('selectTeam')),
+            catalogRootIds.map((id) => {
+              const count = projections[id]?.values?.agentTeam?.tasks?.length ?? 0
+              return h('option', { key: id, value: id }, `${id} · ${count} ${t('tasks')}`)
+            })),
+          ),
+        )
+      }
 
       const done = tasks.filter((task) => task.status === 'completed').length
       const running = tasks.filter((task) => task.status === 'in_progress').length
+      const blocked = tasks.filter((task) => task.status === 'pending' && !task.ready).length
 
       const header = h(
         'div',
         { style: styles.header },
-        h('span', { style: styles.title }, 'Team'),
+        h('span', { style: styles.title }, t('team')),
+        rootId ? h('span', { style: styles.meta }, `${t('teamSession')}: ${rootId}`) : null,
+        rootId
+          ? onOpenSession
+            ? h('button', { type: 'button', style: styles.sessionButton, onClick: () => onOpenSession(rootId) }, t('openSession'))
+            : h('span', { style: styles.metadata }, t('navigationUnavailable'))
+          : null,
         tasks.length > 0
           ? h(
               'span',
               { style: styles.meta },
-              `${done}/${tasks.length} done${running > 0 ? ` · ${running} running` : ''}`,
+              `${done}/${tasks.length} ${t('done')}${running > 0 ? ` · ${running} ${t('running')}` : ''}${blocked > 0 ? ` · ${blocked} ${t('blocked')}` : ''}${children.length > 0 ? ` · ${children.length} ${t('roleSessions')}` : ''}`,
             )
-          : null,
+          : children.length > 0
+            ? h('span', { style: styles.meta }, `${children.length} ${t('roleSessions')}`)
+            : null,
       )
 
       if (tasks.length === 0) {
@@ -176,9 +317,10 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { style: styles.panel },
-            h('span', {}, 'No team plan yet.'),
-            h('span', { style: styles.hint }, 'Ask the agent to call team_plan.'),
+            h('span', {}, t('noPlan')),
+            children.length === 0 ? h('span', { style: styles.hint }, t('askPlan')) : null,
           ),
+          h(AgentList, { children, projections, onOpenSession }),
         )
       }
 
@@ -189,18 +331,21 @@ window.__ModuleLoader__.load({
         h(
           'ul',
           { style: styles.list },
-          tasks.map((task) => h(TaskRow, { key: task.id, task })),
+          [...tasks].sort((a, b) => Number(b.status === 'pending' && !b.ready) - Number(a.status === 'pending' && !a.ready))
+            .map((task) => h(TaskRow, { key: task.id, task, onOpenSession })),
         ),
+        h(AgentList, { children, projections, onOpenSession }),
       )
     }
 
     return {
       inject: ['slots'],
       apply(ctx) {
+        clientContext = ctx
         // The icon row in the sidebar; selecting it opens the `main` page below.
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
-            { name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => 'Team' },
+            { name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => t('team') },
             TeamIcon,
           ),
         )

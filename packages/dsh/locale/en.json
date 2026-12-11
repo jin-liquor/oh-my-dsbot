@@ -1,7 +1,39 @@
 {
   "meta": {
     "title": "oh-my-team",
-    "description": "Plans and tracks a team on the native Agent Teams board, and uses native goals and worktrees instead of its own state file.",
+    "description": "Open Team in the sidebar to view native tasks and role sessions. Ask the agent to call team_plan, then use team_delegate, team_verify, and team_merge for execution. Durable notes are saved in .oh-my-team/dsh-memory.json; native worktrees are reclaimed when the session is archived.",
     "detail": "docs/DETAIL.md"
+  },
+  "ui": {
+    "team": "Team",
+    "tasks": "Tasks",
+    "roleSessions": "Role sessions",
+    "done": "done",
+    "running": "running",
+    "blocked": "blocked",
+    "pending": "pending",
+    "deleted": "deleted",
+    "finished": "finished",
+    "failed": "needs attention",
+    "unknown": "status unavailable",
+    "started": "started",
+    "unowned": "unowned",
+    "details": "Details",
+    "blockedBy": "Blocked by",
+    "files": "Files",
+    "session": "Session",
+    "openSession": "Open session",
+    "noPlan": "No team plan yet.",
+    "askPlan": "Ask the agent to call team_plan.",
+    "unavailable": "Team data is unavailable.",
+    "noSessions": "No session is available.",
+    "teamSession": "Team session",
+    "ended": "ended",
+    "noTeamSession": "No Team session was found.",
+    "selectTeamHint": "Choose which Team session to view.",
+    "selectTeam": "Select a Team session",
+    "notReady": "not ready",
+    "waitingOnDependency": "Waiting on dependencies",
+    "navigationUnavailable": "Session navigation is unavailable."
   }
 }

@@ -1,7 +1,39 @@
 {
   "meta": {
     "title": "oh-my-team",
-    "description": "在原生 Agent Teams 看板上规划并跟踪团队任务，复用原生目标与 worktree，不再维护自己的状态文件。",
-    "detail": "docs/DETAIL.md"
+    "description": "打开侧栏“团队”查看原生任务和角色会话。让 Agent 调用 team_plan 创建计划，再用 team_delegate、team_verify 和 team_merge 执行分工、验收与合并。持久记忆写入 .oh-my-team/dsh-memory.json；原生 worktree 会在会话归档时回收。",
+    "detail": "docs/DETAIL.zh.md"
+  },
+  "ui": {
+    "team": "团队",
+    "tasks": "任务",
+    "roleSessions": "角色会话",
+    "done": "已完成",
+    "running": "进行中",
+    "blocked": "阻塞",
+    "pending": "待处理",
+    "deleted": "已删除",
+    "finished": "已结束",
+    "failed": "需要关注",
+    "unknown": "状态不可用",
+    "started": "已启动",
+    "unowned": "未分配",
+    "details": "详情",
+    "blockedBy": "依赖任务",
+    "files": "文件范围",
+    "session": "会话",
+    "openSession": "打开会话",
+    "noPlan": "还没有团队计划。",
+    "askPlan": "请 Agent 调用 team_plan。",
+    "unavailable": "团队数据暂不可用。",
+    "noSessions": "当前没有可用会话。",
+    "teamSession": "团队会话",
+    "ended": "已停止",
+    "noTeamSession": "没有找到团队会话。",
+    "selectTeamHint": "请选择要查看的团队会话。",
+    "selectTeam": "选择团队会话",
+    "notReady": "尚未就绪",
+    "waitingOnDependency": "正在等待依赖任务",
+    "navigationUnavailable": "当前 Host 未提供会话跳转功能。"
   }
 }

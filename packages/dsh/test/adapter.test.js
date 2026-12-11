@@ -11,11 +11,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { apply } from '../index.js'
-import { createTaskFromWorkstream, ensureGoal, projectStatusRows } from '../lib/native.js'
+import {
+  TEAM_MODE_HINT,
+  createTaskFromWorkstream,
+  ensureGoal,
+  projectStatusRows,
+  teamEnabled,
+} from '../lib/native.js'
 import { projectWorkstream, taskStatus, validatePlan } from '../lib/plan.js'
 
 /** Minimal agent identity: DSH services only require `{ id }`. */
-const AGENT = { id: 'ses_lead' }
+const AGENT = { id: 'ses_lead', session: { id: 'ses_lead' } }
 
 /**
  * Build a fake context exposing the four injected services.
@@ -56,6 +62,11 @@ function fakeContext(overrides = {}) {
       if (task.revision !== request.expectedRevision) throw new Error('stale revision')
       if (request.action === 'complete') {
         task.status = 'completed'
+        task.revision += 1
+      }
+      if (request.action === 'reassign') {
+        task.status = 'in_progress'
+        task.ownerId = request.owner
         task.revision += 1
       }
       return task
@@ -123,7 +134,10 @@ test('apply registers the retained tools and the prompt section, then disposes t
 
   assert.deepEqual(
     registered.map((tool) => tool.name).sort(),
-    ['team_goal', 'team_plan', 'team_status', 'team_worktree'],
+    [
+      'team_cleanup', 'team_delegate', 'team_goal', 'team_memory', 'team_merge',
+      'team_permission', 'team_plan', 'team_question', 'team_status', 'team_verify', 'team_worktree',
+    ],
   )
   assert.equal(sections.length, 1)
   assert.equal(sections[0].name, 'oh-my-team:board')
@@ -155,13 +169,13 @@ test('no Config schema is exported, so Cordis cannot validate a non-Standard sch
   const module = await import('../index.js')
   assert.equal(module.Config, undefined)
   assert.equal(typeof module.apply, 'function')
-  assert.deepEqual(module.inject, ['tools', 'systemPrompt', 'agentTeams', 'goals'])
+  assert.deepEqual(module.inject, ['tools', 'systemPrompt', 'agentTeams', 'goals', 'worktrees', 'subagents', 'fs'])
 })
 
 test('a malformed config object does not break apply', () => {
   const { ctx, registered, sections } = fakeContext()
   apply(ctx, { promptSection: 'nonsense', defaultGoal: 42 })
-  assert.equal(registered.length, 4)
+  assert.equal(registered.length, 11)
   assert.equal(sections.length, 1)
 })
 
@@ -193,6 +207,8 @@ test('team_plan creates native tasks, records dependencies, and arms a goal', as
   assert.match(result.summary, /created 2 task\(s\)/)
   assert.equal(tasks.length, 2)
   assert.deepEqual(tasks[1].blockedBy, ['task-1'])
+  assert.match(tasks[0].description, /Acceptance criteria:\n- loads/)
+  assert.deepEqual(projectWorkstream(tasks[0]).acceptance, ['loads'])
   assert.equal(goals.length, 1)
   assert.equal(goals[0].objective, 'Ship the adapter')
 })
@@ -211,6 +227,24 @@ test('team_plan rejects an invalid plan before creating anything', async () => {
   assert.equal(tasks.length, 0, 'no task is created for an invalid plan')
 })
 
+test('team_plan rejects an invalid dependency before creating a goal or task', async () => {
+  const { ctx, registered, tasks, goals } = fakeContext()
+  apply(ctx, {})
+
+  const result = await runTool(registered, 'team_plan', {
+    goal: 'Ship',
+    acceptance: ['tests pass'],
+    workstreams: [
+      { role: 'backend', title: 'Backend', deliverable: 'API', acceptance: ['builds'], dependencies: ['frontend'] },
+      { role: 'frontend', title: 'Frontend', deliverable: 'UI', acceptance: ['renders'] },
+    ],
+  })
+
+  assert.match(result.summary, /must name an earlier role/)
+  assert.equal(tasks.length, 0)
+  assert.equal(goals.length, 0)
+})
+
 test('team_plan without arguments reads the projection back', async () => {
   const { ctx, registered } = fakeContext()
   apply(ctx, { defaultGoal: 'fallback' })
@@ -222,6 +256,8 @@ test('team_plan without arguments reads the projection back', async () => {
 
   const projection = await runTool(registered, 'team_plan')
   assert.match(projection.summary, /goal: Ship/)
+  assert.deepEqual(projection.plan.acceptance, ['a'])
+  assert.deepEqual(projection.plan.workstreams[0].acceptance, ['a'])
   assert.match(projection.summary, /- backend: T \(planned\)/)
 })
 
@@ -258,10 +294,110 @@ test('team_goal reports and creates a goal without replacing an active one', asy
   assert.equal(goals.length, 1, 'an active goal is reported, never replaced')
 })
 
+test('team_delegate starts a native subagent, assigns its task, collects its result and disposes it', async () => {
+  const { ctx, registered, tasks } = fakeContext()
+  let spec
+  let disposed = false
+  ctx.get = (key) => key === 'agents' ? { get: (id) => id === AGENT.id ? AGENT : undefined } : undefined
+  ctx.subagents = {
+    rootOf: (agent) => agent,
+    async startActivation(value) {
+      spec = value
+      return {
+        childId: 'ses_worker',
+        name: 'backend',
+        result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: 'implemented' }] }),
+        async dispose() { disposed = true },
+      }
+    },
+  }
+  const dispose = apply(ctx, {})
+  await runTool(registered, 'team_plan', {
+    goal: 'Ship feature',
+    acceptance: ['verified'],
+    workstreams: [{ role: 'backend', title: 'Implement backend', deliverable: 'Code', acceptance: ['works'] }],
+  })
+  const result = await runTool(registered, 'team_delegate', { taskId: tasks[0].id, agentPreset: 'backend-preset' })
+  assert.equal(spec.provider, 'spawn')
+  assert.equal(spec.delivery, 'caller')
+  assert.equal(spec.agentPreset, 'backend-preset')
+  assert.equal(tasks[0].ownerId, 'ses_worker')
+  assert.equal(tasks[0].status, 'in_progress')
+  assert.equal(result.result, 'implemented')
+  assert.equal(disposed, true)
+  dispose()
+})
+
+test('team_verify runs acceptance argv under native sandbox policy before completing a task', async () => {
+  const { ctx, registered, tasks } = fakeContext()
+  const fsService = {
+    async resolve(target) { return { path: target } },
+    async stat() { return { type: 'directory' } },
+    contains(parent, child) { return child.path === parent.path || child.path.startsWith(`${parent.path}\\\\`) },
+    processPath(target) { return target.path },
+  }
+  ctx.get = (key) => key === 'agents' ? { get: (id) => id === AGENT.id ? AGENT : undefined } : key === 'fs' ? fsService : undefined
+  ctx.subagents = { rootOf: (agent) => agent }
+  ctx.subprocess = {
+    resolveExecutable: async (command) => `C:\\tools\\${command}.exe`,
+    spawn: (spec) => {
+      assert.deepEqual(spec.argv, ['C:\\tools\\git.exe', 'status', '--short'])
+      assert.equal(spec.cwd, 'C:\\repo')
+      return {
+        done: Promise.resolve({ exitCode: 0, signal: null }),
+        waitForExit: async () => {},
+        collected: { stdout: { readFrom: () => ({ text: 'clean' }) }, stderr: { readFrom: () => ({ text: '' }) } },
+        terminate: async () => {},
+      }
+    },
+  }
+  ctx.sandboxPolicy = { resolve: () => ({ mode: 'workspace-write', workspaceRoot: 'C:\\repo' }) }
+  ctx.sandbox = { confine: async (argv, policy) => ({ argv, enforcement: 'full', policy }) }
+  const dispose = apply(ctx, {})
+  await runTool(registered, 'team_plan', {
+    goal: 'Ship feature', acceptance: ['verified'],
+    workstreams: [{ role: 'backend', title: 'Implement backend', deliverable: 'Code', acceptance: ['works'] }],
+  })
+  await ctx.agentTeams.updateTask(AGENT, { taskId: tasks[0].id, expectedRevision: tasks[0].revision, action: 'reassign', owner: 'ses_worker' })
+  const result = await runTool(registered, 'team_verify', { taskId: tasks[0].id, cwd: 'C:\\repo', commands: [['git', 'status', '--short']] })
+  assert.equal(result.passed, true)
+  assert.equal(tasks[0].status, 'completed')
+  dispose()
+})
+
+test('team_memory persists bounded notes with DSH filesystem version guards', async () => {
+  const { ctx, registered } = fakeContext()
+  let content
+  let version = 0
+  const fsService = {
+    async lstat(targetPath) {
+      if (targetPath === '.oh-my-team') return { type: 'directory', version: 'root' }
+      return content === undefined ? undefined : { type: 'file', version }
+    },
+    async resolve(targetPath) { return { targetKey: targetPath, displayPath: targetPath } },
+    async stat() { return content === undefined ? undefined : { type: 'file', size: content.length, version } },
+    async readText() { return content },
+    async writeText(_target, value, expected) {
+      assert.equal(expected.kind, content === undefined ? 'createIfAbsent' : 'replaceIfVersion')
+      content = value
+      version += 1
+    },
+  }
+  ctx.get = (key) => key === 'agents' ? { get: (id) => id === AGENT.id ? AGENT : undefined } : key === 'fs' ? fsService : undefined
+  ctx.subagents = { rootOf: (agent) => agent }
+  ctx.sandboxPolicy = { resolve: () => ({ mode: 'workspace-write', workspaceRoot: 'C:\\repo' }) }
+  const dispose = apply(ctx, {})
+  const saved = await runTool(registered, 'team_memory', { action: 'add', cwd: 'C:\\repo', scope: 'role', role: 'backend', text: `Keep${String.fromCharCode(10)}API stable` })
+  const read = await runTool(registered, 'team_memory', { action: 'read', cwd: 'C:\\repo', scope: 'role', role: 'backend' })
+  assert.match(saved.summary, /saved/)
+  assert.equal(read.entries.length, 1)
+  assert.equal(read.entries[0].text, 'Keep API stable')
+  dispose()
+})
+
 test('team_worktree delegates to the native service', async () => {
   const { ctx, registered } = fakeContext()
   apply(ctx, {})
-
   const result = await runTool(registered, 'team_worktree', { branch: 'team/backend' })
   assert.equal(result.branch, 'team/backend')
   assert.match(result.summary, /base=abc123/)
@@ -309,11 +445,23 @@ test('validatePlan enforces reserved roles and duplicates', () => {
   assert.ok(errors.includes('duplicate workstream role: backend'))
 })
 
+test('projectWorkstream keeps the planned role when a teammate claims the task', () => {
+  const projected = projectWorkstream({
+    id: 'task-1',
+    subject: 'backend: API implementation',
+    ownerName: 'Backend Agent',
+    description: 'Build the API',
+    status: 'in_progress',
+    blockedBy: [],
+    writeScopes: [],
+    ready: true,
+  })
+  assert.equal(projected.role, 'backend')
+  assert.equal(projected.title, 'API implementation')
+})
+
 test('projectWorkstream bounds model-controlled text', () => {
   const task = {
-    id: 'task-1',
-    revision: 1,
-    subject: 's'.repeat(2_000),
     description: 'd'.repeat(10_000),
     status: 'pending',
     blockedBy: [],
@@ -324,6 +472,26 @@ test('projectWorkstream bounds model-controlled text', () => {
   const stream = projectWorkstream(task)
   assert.ok(stream.title.length <= 500)
   assert.ok(stream.deliverable.length <= 4_000)
+})
+
+test('writing tasks explains how to enable Team mode instead of surfacing a bare refusal', async () => {
+  const { ctx } = fakeContext({ agentTeams: { isEnabled: () => false } })
+  await assert.rejects(
+    createTaskFromWorkstream(
+      ctx,
+      AGENT,
+      { role: 'backend', title: 't', deliverable: 'd', acceptance: ['a'] },
+      new Map(),
+      new AbortController().signal,
+    ),
+    (error) => error.message === TEAM_MODE_HINT,
+  )
+})
+
+test('teamEnabled reports the native mode', () => {
+  assert.equal(teamEnabled(fakeContext().ctx, AGENT), true)
+  assert.equal(teamEnabled(fakeContext({ agentTeams: { isEnabled: () => false } }).ctx, AGENT), false)
+  assert.equal(teamEnabled({ agentTeams: undefined }, AGENT), false)
 })
 
 test('createTaskFromWorkstream rejects an unknown dependency role', async () => {
