@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "oh-my-team",
+    "description": "在原生 Agent Teams 看板上规划并跟踪团队任务，复用原生目标与 worktree，不再维护自己的状态文件。",
+    "detail": "docs/DETAIL.md"
+  }
+}

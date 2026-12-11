@@ -4,7 +4,6 @@ import {
   chmod,
   readdir,
   readFile,
-  rename,
   rm,
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -33,6 +32,7 @@ import {
   planOverflow,
   readTeamState,
   renderMemory,
+  replaceFileAtomic,
   type MemoryEntry,
   type MemoryOp,
   type MemoryScope,
@@ -238,7 +238,9 @@ async function atomicWrite(root: string, path: string, text: string): Promise<vo
   await ensurePrivateDir(dirname(path));
   const tmp = `${path}.${randomUUID()}.tmp`;
   await writePrivateFile(tmp, text);
-  await rename(tmp, path);
+  // Windows rejects renaming over an open or freshly written file; the shared
+  // helper retries and falls back instead of losing the write.
+  await replaceFileAtomic(tmp, path);
 }
 
 async function readJson<T>(path: string, fallback: T): Promise<T> {

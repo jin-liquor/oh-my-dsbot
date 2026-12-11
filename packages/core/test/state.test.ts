@@ -25,7 +25,7 @@ async function tempRoot(): Promise<string> {
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 })));
 });
 
 describe("team state", () => {
@@ -90,7 +90,9 @@ describe("team state", () => {
     expect(() => assertProjectLocal("/repo", "/repo/.oh-my-team/state.json")).not.toThrow();
   });
 
-  it("rejects a symlinked .oh-my-team that points outside the project (SEC-05)", async () => {
+  it.skipIf(process.platform === "win32")(
+    "rejects a symlinked .oh-my-team that points outside the project (SEC-05)",
+    async () => {
     const root = await tempRoot();
     const outside = await tempRoot();
     await symlink(outside, join(root, ".oh-my-team"), "dir");
@@ -122,7 +124,7 @@ describe("team state", () => {
   it("does not keep a temp file after atomic writes", async () => {
     const root = await tempRoot();
     await writeTeamState(root, createTeamState(root, "master"));
-    expect(stateFile(root)).toContain(".oh-my-team/state.json");
+    expect(stateFile(root)).toBe(join(root, ".oh-my-team", "state.json"));
     await expect(readFile(join(root, ".oh-my-team/state.json.tmp"))).rejects.toThrow();
   });
 });

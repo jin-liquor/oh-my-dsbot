@@ -160,7 +160,7 @@ async function stateWith(
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 })));
 });
 
 describe("batch D verification: wake-on-done", () => {
@@ -212,7 +212,10 @@ describe("batch D verification: wake-on-done", () => {
       "ses_chief",
     );
     const run = harness(project);
-    const watch = await startWatcher(project, run, 60);
+    // The window must outlast the two serialized state writes this test
+    // triggers; a tiny window would measure filesystem latency rather than the
+    // aggregation behavior. Production uses WAKE_WINDOW_MS.
+    const watch = await startWatcher(project, run, 300);
     try {
       run.bus.push({
         type: "session.execution.succeeded",
@@ -221,6 +224,11 @@ describe("batch D verification: wake-on-done", () => {
       run.bus.push({
         type: "session.execution.succeeded",
         data: { sessionID: "ses_frontend" },
+      });
+      // Both decisions must be recorded before the single flush.
+      await waitFor(async () => {
+        const saved = await readTeamState(project);
+        return saved.sessions.every((item) => item.status === "review");
       });
       await waitFor(() => run.prompts.length === 1);
       await sleep(100);

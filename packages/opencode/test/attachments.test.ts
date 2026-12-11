@@ -24,7 +24,7 @@ function ctxWith(messages: unknown[]): Ctx {
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 })));
 });
 
 describe("caller attachments", () => {

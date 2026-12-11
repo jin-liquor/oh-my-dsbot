@@ -21,6 +21,11 @@ async function git(root: string, args: string[]): Promise<string> {
   return result.stdout.trim();
 }
 
+/** Git prints POSIX separators on every platform; compare in that spelling. */
+function slashed(value: string): string {
+  return value.replaceAll("\\", "/");
+}
+
 async function gitProject(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "oh-my-team-trust-"));
   roots.push(root);
@@ -127,7 +132,7 @@ function harness(projectRoot: string): Harness {
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 })));
 });
 
 describe("team state path/session trust (SEC-06)", () => {
@@ -164,7 +169,7 @@ describe("team state path/session trust (SEC-06)", () => {
     expect(result.metadata.issues[0]).toMatch(/not a direct child/);
     expect(await readFile(join(victim, "precious.txt"), "utf8")).toBe("keep me\n");
     expect(await git(project, ["branch", "--list", "victim"])).toContain("victim");
-    expect(await git(project, ["worktree", "list"])).toContain(victim);
+    expect(await git(project, ["worktree", "list"])).toContain(slashed(victim));
     expect(run.calls.move).toHaveLength(0);
     const saved = await readTeamState(project);
     expect(saved.sessions[0]?.directory).toBe(victim);

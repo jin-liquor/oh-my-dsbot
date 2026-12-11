@@ -29,6 +29,11 @@ async function git(root: string, args: string[]): Promise<string> {
   return result.stdout.trim();
 }
 
+/** Git prints POSIX separators on every platform; compare in that spelling. */
+function slashed(value: string): string {
+  return value.replaceAll("\\", "/");
+}
+
 async function gitProject(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "oh-my-team-verify-sec06-"));
   roots.push(root);
@@ -150,7 +155,7 @@ const CHIEF = {
 };
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 })));
 });
 
 describe("batch B verification: SEC-06 state path/session trust", () => {
@@ -191,12 +196,14 @@ describe("batch B verification: SEC-06 state path/session trust", () => {
     expect(run.calls.move).toHaveLength(0);
     expect(await readFile(join(victim, "precious.txt"), "utf8")).toBe("keep me\n");
     expect(await git(project, ["branch", "--list", "victim"])).toContain("victim");
-    expect(await git(project, ["worktree", "list"])).toContain(victim);
+    expect(await git(project, ["worktree", "list"])).toContain(slashed(victim));
     expect(await readFile(stateFile, "utf8")).toBe(stateBefore);
     expect((await readTeamState(project)).sessions[0]?.directory).toBe(victim);
   });
 
-  it("refuses a symlinked worktrees/<role> without touching its target", async () => {
+  it.skipIf(process.platform === "win32")(
+    "refuses a symlinked worktrees/<role> without touching its target",
+    async () => {
     const project = await gitProject();
     const victimRoot = await tempDir("oh-my-team-verify-symlink-victim-");
     await writeFile(join(victimRoot, "precious.txt"), "keep me\n", "utf8");

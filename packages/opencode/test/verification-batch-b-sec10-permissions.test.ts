@@ -49,7 +49,7 @@ async function mode(path: string): Promise<number> {
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 })));
 });
 
 describe.skipIf(process.platform === "win32")("batch B verification: SEC-10 private modes", () => {

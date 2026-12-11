@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile, readdir, rename } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -7,6 +7,7 @@ import {
   DEFAULT_ROLE_TEMPLATES,
   ensurePrivateDir,
   readTeamState,
+  replaceFileAtomic,
   roleAgentID,
   roleAgentIDForProject,
   sanitizeAgentPart,
@@ -182,7 +183,13 @@ async function writeProjectInfo(root: string, info: ProjectInfo): Promise<void> 
   await ensurePrivateDir(dirname(path));
   const tmp = `${path}.${randomUUID()}.tmp`;
   await writePrivateFile(tmp, `${JSON.stringify(compact(info), null, 2)}\n`);
-  await rename(tmp, path);
+  // Concurrent upserts share one queue, but Windows still rejects a rename
+  // racing a reader; the helper retries instead of dropping the write.
+  try {
+    await replaceFileAtomic(tmp, path);
+  } finally {
+    await rm(tmp, { force: true }).catch(() => undefined);
+  }
 }
 
 async function mergeDerivedRoles(root: string, info: ProjectInfo): Promise<void> {

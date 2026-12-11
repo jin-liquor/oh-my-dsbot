@@ -9,6 +9,11 @@ import { createProjectWorktree, worktreePath } from "../src/index.js";
 const execFileAsync = promisify(execFile);
 const roots: string[] = [];
 
+/** Git prints POSIX separators on every platform; compare in that spelling. */
+function slashed(value: string): string {
+  return value.replaceAll("\\", "/");
+}
+
 async function gitRepo(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "oh-my-team-wt-"));
   roots.push(root);
@@ -22,7 +27,7 @@ async function gitRepo(): Promise<string> {
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 })));
 });
 
 describe("project worktrees", () => {
@@ -38,7 +43,7 @@ describe("project worktrees", () => {
     const exclude = await readFile(join(root, ".git/info/exclude"), "utf8");
     expect(exclude).toContain(".oh-my-team/");
     const list = await execFileAsync("git", ["-C", root, "worktree", "list"]);
-    expect(list.stdout).toContain(created.directory);
+    expect(slashed(list.stdout)).toContain(slashed(created.directory));
   });
 
   it("rejects roles that could escape the worktrees directory", () => {

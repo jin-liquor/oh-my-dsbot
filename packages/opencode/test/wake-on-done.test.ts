@@ -23,7 +23,7 @@ async function root(): Promise<string> {
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 })));
 });
 
 function sleep(ms: number): Promise<void> {
@@ -233,7 +233,10 @@ describe("batch D: wake Chief when workers finish", () => {
       "ses_chief",
     );
     const run = harness(project);
-    const stop = startWatcher(project, run, 25);
+    // The window must outlast the two serialized state writes this test
+    // triggers; a window this small would measure filesystem latency instead of
+    // the aggregation behavior. Production uses WAKE_WINDOW_MS.
+    const stop = startWatcher(project, run, 300);
     try {
       run.bus.push({
         type: "session.execution.succeeded",
@@ -242,6 +245,13 @@ describe("batch D: wake Chief when workers finish", () => {
       run.bus.push({
         type: "session.execution.failed",
         data: { sessionID: "ses_frontend" },
+      });
+      // Both decisions are recorded before the single flush; the notifier merges
+      // whatever is pending when its window closes.
+      await waitFor(async () => {
+        const saved = await readTeamState(project);
+        const byRole = new Map(saved.sessions.map((item) => [item.role, item.status]));
+        return byRole.get("backend") === "review" && byRole.get("frontend") === "blocked";
       });
       await waitFor(() => run.prompts.length === 1);
       await sleep(60);

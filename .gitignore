@@ -6,3 +6,11 @@ coverage/
 .opencode-team/
 .oh-my-team/
 .opencode/agents/team-*.md
+
+# Local working notes and planning drafts: kept on disk, never published.
+plans/
+AGENTS.md
+
+# DSH sandbox ACL recovery records (machine-specific, regenerated on demand).
+.dsh-acl-recovery/
+.dsh-export/

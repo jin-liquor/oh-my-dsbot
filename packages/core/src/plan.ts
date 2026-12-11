@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { readFile, rename } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ensurePrivateDir, teamRoot, writePrivateFile } from "./state.js";
+import { ensurePrivateDir, replaceFileAtomic, teamRoot, writePrivateFile } from "./state.js";
 import type { TeamPlan } from "./types.js";
 
 export interface PlanFile {
@@ -30,7 +30,7 @@ export async function writePlan(
   await ensurePrivateDir(dirname(path));
   const tmp = `${path}.${randomUUID()}.tmp`;
   await writePrivateFile(tmp, `${JSON.stringify(value, null, 2)}\n`);
-  await rename(tmp, path);
+  await replaceFileAtomic(tmp, path);
   return value;
 }
 

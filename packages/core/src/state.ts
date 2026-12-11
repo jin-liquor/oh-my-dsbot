@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   TEAM_STATUSES,
@@ -10,6 +10,14 @@ import {
 } from "./types.js";
 
 export const TEAM_DIR = ".oh-my-team";
+
+/** Windows rename retries before the unlink-then-rename fallback. */
+const RENAME_ATTEMPTS = 4;
+const RENAME_BACKOFF_MS = 5;
+
+/** Readers retry briefly: a writer may be mid-replace on Windows. */
+const READ_ATTEMPTS = 6;
+const READ_BACKOFF_MS = 5;
 
 export const MARK_LIMITS = {
   current: 500,
@@ -50,6 +58,37 @@ export async function writePrivateFile(path: string, text: string): Promise<void
   await writeFile(path, text, { encoding: "utf8", mode: 0o600 });
   await chmod(path, 0o600).catch(() => undefined);
 }
+
+/**
+ * Atomically replace `target` with the already-written `tmp`.
+ *
+ * Exported so every writer in this repository goes through one Windows-safe
+ * path instead of calling `rename` directly.
+ */
+export async function replaceFileAtomic(tmp: string, target: string): Promise<void> {
+  // Rename is atomic: a concurrent reader sees either the previous file or the
+  // new one, never a partial file. Windows can still reject a rename while an
+  // indexer or antivirus holds a transient handle, so retry briefly.
+  for (let attempt = 0; attempt < RENAME_ATTEMPTS; attempt += 1) {
+    try {
+      await rename(tmp, target);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (process.platform !== "win32" || !["EPERM", "EEXIST", "EBUSY"].includes(code ?? "")) {
+        throw error;
+      }
+      await new Promise((done) => setTimeout(done, RENAME_BACKOFF_MS * (attempt + 1)));
+    }
+  }
+  // Last resort: unlink then rename. This leaves a sub-millisecond window with
+  // no target file, which readTeamState absorbs by retrying transient misses;
+  // writing the target in place instead would expose partial JSON to readers.
+  await rm(target, { force: true });
+  await rename(tmp, target);
+}
+
+const replaceFile = replaceFileAtomic;
 
 function isOutside(rel: string): boolean {
   return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
@@ -122,12 +161,32 @@ export function createTeamState(projectRoot: string, base: string): TeamState {
 
 export async function readTeamState(projectRoot: string): Promise<TeamState> {
   const path = stateFile(projectRoot);
-  const raw = await readFile(path, "utf8");
-  const parsed = JSON.parse(raw) as TeamState;
-  if (parsed.version !== 1 || !Array.isArray(parsed.sessions)) {
-    throw new Error(`invalid team state: ${path}`);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
+    try {
+      const raw = await readFile(path, "utf8");
+      const parsed = JSON.parse(raw) as TeamState;
+      if (parsed.version !== 1 || !Array.isArray(parsed.sessions)) {
+        throw new Error(`invalid team state: ${path}`);
+      }
+      return parsed;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      const transient =
+        code === "ENOENT" ||
+        code === "EBUSY" ||
+        code === "EPERM" ||
+        error instanceof SyntaxError;
+      // A missing or half-written file is only possible while a writer settles;
+      // a genuinely absent state must still surface as ENOENT afterwards.
+      if (!transient || process.platform !== "win32" || attempt === READ_ATTEMPTS - 1) {
+        throw error;
+      }
+      lastError = error;
+      await new Promise((done) => setTimeout(done, READ_BACKOFF_MS * (attempt + 1)));
+    }
   }
-  return parsed;
+  throw lastError;
 }
 
 export async function writeTeamState(
@@ -140,7 +199,11 @@ export async function writeTeamState(
   await ensurePrivateDir(dirname(path));
   const tmp = `${path}.${randomUUID()}.tmp`;
   await writePrivateFile(tmp, `${JSON.stringify(next, null, 2)}\n`);
-  await rename(tmp, path);
+  try {
+    await replaceFile(tmp, path);
+  } finally {
+    await rm(tmp, { force: true }).catch(() => undefined);
+  }
   return next;
 }
 
@@ -289,6 +352,10 @@ export async function publishSessionState(
   await ensurePrivateDir(dirname(path));
   const tmp = `${path}.${randomUUID()}.tmp`;
   await writePrivateFile(tmp, renderSessionState(state));
-  await rename(tmp, path);
+  try {
+    await replaceFile(tmp, path);
+  } finally {
+    await rm(tmp, { force: true }).catch(() => undefined);
+  }
   return path;
 }

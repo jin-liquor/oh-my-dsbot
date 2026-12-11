@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "oh-my-team",
+    "description": "Plans and tracks a team on the native Agent Teams board, and uses native goals and worktrees instead of its own state file.",
+    "detail": "docs/DETAIL.md"
+  }
+}

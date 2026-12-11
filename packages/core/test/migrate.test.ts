@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { migrateLegacyState } from "../src/index.js";
 
@@ -20,7 +21,7 @@ describe("legacy state migration", () => {
       ],
     });
     expect(state.version).toBe(1);
-    expect(state.projectRoot).toBe("/repo");
+    expect(state.projectRoot).toBe(resolve("/repo"));
     expect(state.base).toBe("master");
     expect(state.sessions[0]).toMatchObject({
       role: "backend",

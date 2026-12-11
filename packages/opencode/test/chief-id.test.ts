@@ -173,7 +173,7 @@ async function writeChiefPrompt(project: string, text: string): Promise<void> {
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   await Promise.all(
-    roots.splice(0).map((value) => rm(value, { recursive: true, force: true })),
+    roots.splice(0).map((value) => rm(value, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 })),
   );
 });
 

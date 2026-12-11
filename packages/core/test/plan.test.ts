@@ -101,7 +101,7 @@ describe("plan file", () => {
       expect(loaded?.plan.goal).toBe("ship");
       expect(loaded?.plan.workstreams[0]?.role).toBe("backend");
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
     }
   });
 });
